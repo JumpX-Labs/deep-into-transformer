@@ -2,7 +2,9 @@
 
 从陌生术语起步、走向 NLP 研究与工程的交互式长课：从“猜下一个 Token”到神经网络、小 GPT 与当代 LLM。仓名是历史遗留；**不是**「只讲 Transformer 的专题站」。
 
-课程网站：[JumpX-Labs/deep-into-transformer](https://github.com/JumpX-Labs/deep-into-transformer)
+在线课程：[deep-into-transformer.pages.dev/course](https://deep-into-transformer.pages.dev/course)
+
+源码与课程进度：[JumpX-Labs/deep-into-transformer](https://github.com/JumpX-Labs/deep-into-transformer)
 
 ## 这门课写给谁
 
