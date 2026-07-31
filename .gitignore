@@ -1,0 +1,20 @@
+node_modules
+dist
+dist-ssr
+*.local
+.DS_Store
+*.log
+.env
+.env.*
+!.env.example
+coverage
+.vite
+*.tsbuildinfo
+
+# Upstream mirrors — clone locally via references/clone-references.sh
+references/github/
+
+# Private working archives may contain original text or short-lived download URLs.
+# The public repository keeps only the safe index below.
+docs/sources/*
+!docs/sources/README.md

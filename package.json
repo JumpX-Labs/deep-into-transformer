@@ -1,0 +1,16 @@
+{
+  "name": "deep-into-transformer",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Interactive, progressively deep Transformer curriculum — extensible multi-chapter labs",
+  "scripts": {
+    "dev": "pnpm --filter @dit/web dev",
+    "build": "pnpm -r build",
+    "test": "pnpm --filter @dit/math test",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "packageManager": "pnpm@9.15.0"
+}

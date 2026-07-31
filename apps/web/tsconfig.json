@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["src/*"],
+      "@dit/math": ["../../packages/math/src/index.ts"],
+      "@dit/curriculum": ["../../packages/curriculum/src/index.ts"]
+    }
+  },
+  "include": ["src"]
+}
