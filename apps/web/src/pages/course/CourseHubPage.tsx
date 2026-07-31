@@ -35,8 +35,16 @@ export function CourseHubPage() {
           你想先弄明白哪件事？
         </h1>
         <p className="text-sm leading-relaxed text-ink-muted">
-          这门课不要求你已经学过 Token、向量、概率或神经网络。你可以沿一条目标路线先建立全局理解，也可以按完整顺序一直走到真实数学、代码、训练与工程取舍。
+          这不是轻松的 AI 通识课。它不预设你已经学过 Token、向量、概率或神经网络，却会要求你反复操作、回看数字，并逐步进入真实数学、代码、训练与工程取舍。
         </p>
+        <a
+          href="https://github.com/JumpX-Labs/deep-into-transformer"
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center rounded-lg border border-violet-300 bg-white px-3 py-2 text-xs font-semibold text-violet-800 transition hover:border-violet-500 hover:bg-violet-50"
+        >
+          在 GitHub 查看课程源码与进度 ↗
+        </a>
       </header>
 
       <CoursePreface />
