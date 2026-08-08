@@ -204,7 +204,7 @@ Position Embedding：它出现在第几个位置
 两排数逐格相加：交给第一层的输入
 ```
 
-==yellow|C15 先专注 Token Embedding。Position Embedding 也是可训练参数，但“为什么模型必须知道顺序”会在后面的序列与 Transformer 章节正式展开。==
+==yellow|C15 先专注 Token Embedding。[[concept:position-embedding|Position Embedding]] 也是可训练参数，但“为什么模型必须知道顺序”会在 C20 正式展开。==
 
 ## 输入 Embedding 与 C14 的输出评分尺不是同一件事
 

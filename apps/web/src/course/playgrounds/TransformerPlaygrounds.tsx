@@ -3,6 +3,7 @@ import { AttentionMatrix } from "@/components/AttentionMatrix";
 import { PlaygroundPanel } from "@/components/course/PlaygroundPanel";
 import { fmt } from "@/lib/format";
 import {
+  encodeForTinyModel,
   runTinyCausalLm,
   tinyModelPack,
   topTokens,
@@ -153,7 +154,7 @@ function machineStages(result: TinyForwardResult): MachineStage[] {
 
 export function TransformerBlockPlayground() {
   const result = runTinyCausalLm("祝你生日快");
-  const [view, setView] = useState<"family" | "machine" | "stack">("family");
+  const [view, setView] = useState<"family" | "machine" | "stack">("machine");
   const [architecture, setArchitecture] = useState<ArchitectureId>("decoder-only");
   const [stageIndex, setStageIndex] = useState(0);
   const [position, setPosition] = useState(result.tokens.length - 1);
@@ -164,18 +165,18 @@ export function TransformerBlockPlayground() {
 
   return (
     <PlaygroundPanel
-      purpose="先分清 Transformer 的三种装法，再让同一个真实 tiny GPT forward 穿过完整主干；公式细节由 C21–C24 分站偿还。"
+      purpose="先让同一个真实 tiny GPT forward 穿过完整主干；知道机器怎样进出以后，再按需比较三种装法与 Block 堆叠。"
       steps={[
-        "先切换三种架构，确认 GPT 走的是 decoder-only 路线。",
-        "进入真实整机，点击部件追踪同一个位置的向量和 Shape。",
-        "最后改变层数，只观察为什么同形状 Block 可以连续堆叠。",
+        "默认进入真实整机，点击“向前走一站”，把同一个位置从 Embedding 送到 153 个 logits。",
+        "已经看清进出口后，再切换三种架构，确认本课程拆的是 decoder-only。",
+        "最后改变层数，只观察为什么同 Shape Block 可以连续堆叠。",
       ]}
     >
       <ModelBirthCertificate />
 
       <div className="grid grid-cols-3 gap-2">
-        <ViewButton active={view === "family"} onClick={() => setView("family")}>1 · 三种装法</ViewButton>
-        <ViewButton active={view === "machine"} onClick={() => setView("machine")}>2 · 真实整机</ViewButton>
+        <ViewButton active={view === "machine"} onClick={() => setView("machine")}>1 · 先走真实整机</ViewButton>
+        <ViewButton active={view === "family"} onClick={() => setView("family")}>2 · 再看三种装法</ViewButton>
         <ViewButton active={view === "stack"} onClick={() => setView("stack")}>3 · 为什么能堆</ViewButton>
       </div>
 
@@ -539,6 +540,22 @@ export function CausalMaskPlayground() {
             <MetricBox title="forward 后交给 Loss 的目标" value={trainingTargets[safeQuery]!} />
           </div>
           <p className="rounded-xl bg-orange-50 px-3 py-3 text-xs leading-relaxed text-orange-950">当前这道题是“读到 <strong>{trainingTokens[safeQuery]!.token}</strong>，预测 <strong>{trainingTargets[safeQuery]}</strong>”。目标用于检查答案，不等于允许这一行提前读取目标所在的未来列。</p>
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
+            <p className="text-xs font-semibold text-emerald-950">这一个片段怎样进入一次真实训练更新？</p>
+            <div className="mt-3 grid gap-2 sm:grid-cols-4">
+              <MetricBox title="一次随机抽取" value="24 个片段" compact />
+              <MetricBox title="每片段上限" value="24 个输入位置" compact />
+              <MetricBox title="汇总结果" value="1 个 batch Loss" compact />
+              <MetricBox title="随后发生" value="1 次参数更新" compact />
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-[10px] font-semibold text-emerald-950">
+              <span className="rounded-lg bg-white px-2 py-1.5">forward · Q/K/V 参与计算</span><span>→</span>
+              <span className="rounded-lg bg-white px-2 py-1.5">Loss · 汇总所有有效位置</span><span>→</span>
+              <span className="rounded-lg bg-white px-2 py-1.5">backward · 求每个参数梯度</span><span>→</span>
+              <span className="rounded-lg bg-white px-2 py-1.5">AdamW · 写入新 Q/K/V</span>
+            </div>
+            <p className="mt-3 text-xs leading-relaxed text-emerald-950">同一次 forward 途中不会边读边改参数。课程模型每个 step 抽 24 个片段，算完一个 batch 的 Loss 后才 backward，并在 optimizer step 一次更新 Q、K、V、FFN、Embedding 与 LM Head。</p>
+          </div>
           <button type="button" onClick={() => setView("mask")} className="w-full rounded-xl bg-violet-700 px-3 py-2 text-xs font-semibold text-white">去看这一行怎样封住未来 →</button>
         </div>
       ) : null}
@@ -613,82 +630,235 @@ export function CausalMaskPlayground() {
 
 export function MultiHeadStackPlayground() {
   const result = runTinyCausalLm("祝你生日快");
-  const [view, setView] = useState<"heads" | "block">("heads");
+  const [view, setView] = useState<"map" | "heads" | "write" | "ffn">("map");
   const [position, setPosition] = useState(result.tokens.length - 1);
-  const stages = [
-    { title: "输入 X", value: result.embeddings },
-    { title: "2 头各自混合后", value: result.attentionMixed },
-    { title: "Wₒ 汇回 24 维", value: result.attentionOutput },
-    { title: "残差 ①", value: result.afterAttention },
-    { title: "FFN 扩到 48", value: result.expanded },
-    { title: "FFN 压回 24", value: result.contracted },
-    { title: "残差 ② / Block 输出", value: result.blockOutput },
-  ];
-  const [selected, setSelected] = useState(0);
+  const [feature, setFeature] = useState(0);
+  const [showAllTerms, setShowAllTerms] = useState(false);
+  const [showProjectionMath, setShowProjectionMath] = useState(false);
+  const headWidth = tinyModelPack.config.d_model / tinyModelPack.config.n_heads;
+  const joined = result.attentionMixed[position]!;
+  const outputWeight = tinyModelPack.weights.attnProjWeight[feature]!;
+  const outputBias = tinyModelPack.weights.attnProjBias[feature]!;
+  const projectionTerms = joined.map((value, index) => ({
+    index,
+    input: value,
+    weight: outputWeight[index]!,
+    product: value * outputWeight[index]!,
+  }));
+  const visibleTerms = showAllTerms ? projectionTerms : projectionTerms.slice(0, 6);
+  const hiddenTermSum = projectionTerms
+    .slice(showAllTerms ? projectionTerms.length : 6)
+    .reduce((sum, term) => sum + term.product, 0);
+  const projected = result.attentionOutput[position]![feature]!;
+  const beforeResidual = result.embeddings[position]![feature]!;
+  const afterResidual = result.afterAttention[position]![feature]!;
+  const ffnInput = result.normalized2[position]!;
+  const ffnPreGelu = tinyModelPack.weights.fc1Weight.map(
+    (row, index) => dot(ffnInput, row) + tinyModelPack.weights.fc1Bias[index]!,
+  );
+  const ffnUnit = 0;
+  const ffnUnitAfterGelu = geluForDisplay(ffnPreGelu[ffnUnit]!);
+  const ffnOutput = result.contracted[position]![feature]!;
+  const blockOutput = result.blockOutput[position]![feature]!;
 
   return (
-    <PlaygroundPanel purpose="先并排读取同一位置在两个真实注意力头中的权重，再把两个头放回完整 Pre-LN Block，检查 Wₒ、两次残差与 FFN 的 Shape。">
+    <PlaygroundPanel
+      purpose="先把一块 Block 看成两次“主干 + 支路”更新，再逐层打开多头、Wₒ、残差与 FFN；公式只在你已经知道每个数字是谁之后出现。"
+      steps={[
+        "先看整块地图，只区分“跨位置收消息”和“当前位置再加工”。",
+        "再观察两个 Head 怎样同时读取，以及 Wₒ 怎样把消息写回旧笔记。",
+        "最后切换位置，确认 FFN 共享参数但不跨位置读取。",
+      ]}
+    >
       <ModelBirthCertificate compact />
-      <div className="grid grid-cols-2 gap-2"><ViewButton active={view === "heads"} onClick={() => setView("heads")}>1 · 两个头看哪里</ViewButton><ViewButton active={view === "block"} onClick={() => setView("block")}>2 · 放回完整 Block</ViewButton></div>
-      <ControlGroup label="选择 Query 位置">{result.tokens.map((token, index) => <SmallButton key={index} active={position === index} onClick={() => setPosition(index)}>{token.token}</SmallButton>)}</ControlGroup>
-      {view === "heads" ? (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {result.attentionWeights.map((matrix, head) => (
-            <div key={head} className="rounded-xl border border-violet-200 bg-white p-3">
-              <p className="text-xs font-semibold">Head {head + 1} · 12 维子空间</p>
-              <div className="mt-3 space-y-2">{result.tokens.map((token, index) => { const weight = matrix[position]![index]!; return <div key={index} className="grid grid-cols-[2rem_1fr_3.5rem] items-center gap-2 text-[10px]"><span className="font-mono">{token.token}</span><div className="h-2.5 rounded-full bg-line/50"><div className="h-full rounded-full bg-violet-500" style={{width:`${weight * 100}%`}} /></div><span className="text-right font-mono">{fmt(weight * 100, 1)}%</span></div>; })}</div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <ViewButton active={view === "map"} onClick={() => setView("map")}>1 · 先看整块</ViewButton>
+        <ViewButton active={view === "heads"} onClick={() => setView("heads")}>2 · 多头收消息</ViewButton>
+        <ViewButton active={view === "write"} onClick={() => setView("write")}>3 · 写回主干</ViewButton>
+        <ViewButton active={view === "ffn"} onClick={() => setView("ffn")}>4 · 自己再加工</ViewButton>
+      </div>
+      <ControlGroup label="选择正在更新的位置">{result.tokens.map((token, index) => <SmallButton key={index} active={position === index} onClick={() => setPosition(index)}>{token.token}</SmallButton>)}</ControlGroup>
+
+      {view === "map" ? (
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-violet-200 bg-white p-4">
+            <p className="text-[10px] font-semibold text-violet-700">当前追踪 · “{result.tokens[position]!.token}”位置的一张 24 格主笔记</p>
+            <h3 className="mt-1 text-base font-semibold">一块 Block 只做两次更新</h3>
+            <div className="mt-4 grid gap-3 lg:grid-cols-2">
+              <button type="button" onClick={() => setView("heads")} className="rounded-2xl border border-blue-200 bg-blue-50 p-4 text-left">
+                <span className="text-[10px] font-semibold text-blue-800">第一次更新 · 会跨位置</span>
+                <strong className="mt-1 block text-sm text-blue-950">去前文收消息</strong>
+                <span className="mt-3 block rounded-lg bg-white px-3 py-2 font-mono text-[10px] text-blue-950">x [24] → LN → 两个 Head → Wₒ → a [24]</span>
+                <span className="mt-2 block text-xs leading-relaxed text-blue-950">Attention 让“{result.tokens[position]!.token}”读取自己和左侧位置，带回一份新消息。</span>
+              </button>
+              <button type="button" onClick={() => setView("ffn")} className="rounded-2xl border border-orange-200 bg-orange-50 p-4 text-left">
+                <span className="text-[10px] font-semibold text-orange-800">第二次更新 · 不跨位置</span>
+                <strong className="mt-1 block text-sm text-orange-950">在当前位置内部加工</strong>
+                <span className="mt-3 block rounded-lg bg-white px-3 py-2 font-mono text-[10px] text-orange-950">x₁ [24] → LN → FFN 24→48→24 → f [24]</span>
+                <span className="mt-2 block text-xs leading-relaxed text-orange-950">FFN 不再读取别人，只处理“{result.tokens[position]!.token}”已经收集好的笔记。</span>
+              </button>
             </div>
-          ))}
-          <p className="sm:col-span-2 rounded-xl bg-orange-50 px-3 py-3 text-xs leading-relaxed text-orange-950">两个头使用不同的参数子空间，所以读取比例可以不同；但不能仅凭一张图把某个头永久命名为“语法头”或“指代头”。</p>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-[1fr_auto_1fr_auto_1fr] sm:items-center">
+            <MetricBox title="进入 Block" value="旧笔记 x [24]" compact />
+            <span className="text-center text-violet-500">+ Attention 消息</span>
+            <MetricBox title="第一次残差后" value="x₁ [24]" compact />
+            <span className="text-center text-violet-500">+ FFN 加工</span>
+            <MetricBox title="离开 Block" value="x₂ [24]" compact />
+          </div>
+          <p className="rounded-xl bg-orange-50 px-3 py-3 text-xs font-semibold leading-relaxed text-orange-950">先带走这张地图：Attention 负责位置之间通信，FFN 负责位置内部加工；两条支路都用残差把结果写回同一条主干。</p>
         </div>
-      ) : (
+      ) : null}
+
+      {view === "heads" ? (
         <div className="space-y-3">
-          <div className="flex flex-wrap gap-2">{stages.map((stage, index) => <SmallButton key={stage.title} active={selected === index} onClick={() => setSelected(index)}>{stage.title}</SmallButton>)}</div>
-          <TensorPreview title={stages[selected]!.title} matrix={stages[selected]!.value} position={position} />
-          <div className="grid gap-2 sm:grid-cols-2"><MetricBox title="当前 Shape" value={`[${stages[selected]!.value.length}, ${stages[selected]!.value[0]!.length}]`} /><MetricBox title="块对外宽度" value={`d = ${tinyModelPack.config.d_model}`} /></div>
-          <p className="text-xs text-ink-muted">Attention 完成位置间通信；FFN 对每个位置独立使用同一组参数；残差把两条加工支路的结果加回主干。课程模型是 Pre-LN，其他 Transformer 可能使用不同归一化位置。</p>
+          <p className="rounded-xl bg-violet-50 px-3 py-3 text-xs leading-relaxed text-violet-950">同一个“{result.tokens[position]!.token}”位置同时使用两套 Q/K/V 参数。下面不是先后两步，而是同一次真实 forward 中并行发生的两种读取。</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {result.attentionWeights.map((matrix, head) => {
+              const start = head * headWidth;
+              const mixed = joined.slice(start, start + headWidth);
+              return <div key={head} className="rounded-xl border border-violet-200 bg-white p-3">
+                <p className="text-xs font-semibold">Head {head + 1} · 自己的 12 格 Q/K/V</p>
+                <div className="mt-3 space-y-2">{result.tokens.map((token, index) => { const weight = matrix[position]![index]!; return <div key={index} className="grid grid-cols-[2rem_1fr_3.5rem] items-center gap-2 text-[10px]"><span className="font-mono">{token.token}</span><div className="h-2.5 rounded-full bg-line/50"><div className="h-full rounded-full bg-violet-500" style={{width:`${weight * 100}%`}} /></div><span className="text-right font-mono">{fmt(weight * 100, 1)}%</span></div>; })}</div>
+                <p className="mt-3 text-[10px] font-semibold text-violet-800">它写出的 12 格 mixed 结果</p>
+                <p className="mt-1 break-all rounded-lg bg-violet-50 px-2 py-2 font-mono text-[10px] text-violet-950">[{mixed.slice(0, 6).map((value) => fmt(value, 3)).join(", ")}, …]</p>
+              </div>;
+            })}
+          </div>
+          <div className="grid gap-2 sm:grid-cols-[1fr_auto_1fr_auto_1fr] sm:items-center">
+            <MetricBox title="Head 1 交来" value="12 格" compact /><span className="text-center">+</span><MetricBox title="Head 2 交来" value="12 格" compact /><span className="text-center">→</span><MetricBox title="首尾拼接" value="mixed [24]" compact />
+          </div>
+          <p className="rounded-xl bg-orange-50 px-3 py-3 text-xs leading-relaxed text-orange-950">读法不同，不等于我们已经知道哪一头“负责语法”或“负责生日”。下一步的 Wₒ 才会让两头交来的 24 格共同写入主笔记。</p>
+          <button type="button" onClick={() => setView("write")} className="w-full rounded-xl bg-violet-700 px-3 py-2 text-xs font-semibold text-white">把两头消息写回主干 →</button>
         </div>
-      )}
+      ) : null}
+
+      {view === "write" ? (
+        <div className="space-y-3">
+          <p className="rounded-xl bg-violet-50 px-3 py-3 text-xs leading-relaxed text-violet-950">Head 1 的 12 格和 Head 2 的 12 格先拼成 `mixed[24]`。拼接只是并排；`Wₒ` 才让输出的每一格综合两头交来的全部数字，写成支路消息 `a[24]`。</p>
+          <div className="grid gap-2 sm:grid-cols-3">
+            <MetricBox title="Head 1" value="[12]" />
+            <MetricBox title="Head 2" value="[12]" />
+            <MetricBox title="拼接 mixed" value="[24]" />
+          </div>
+          <ControlGroup label="观察 Wₒ 写回哪一格">{[0, 1, 2, 3, 4, 5].map((value) => <SmallButton key={value} active={feature === value} onClick={() => { setFeature(value); setShowAllTerms(false); }}>d{value}</SmallButton>)}</ControlGroup>
+          <div className="rounded-2xl border border-orange-200 bg-orange-50 p-3">
+            <p className="text-xs font-semibold text-orange-950">先认人：第 d{feature} 格里，谁加给谁？</p>
+            <p className="mt-2 font-mono text-xs text-orange-950">x[d{feature}] {fmt(beforeResidual, 4)} + a[d{feature}] {fmt(projected, 4)} = x₁[d{feature}] {fmt(afterResidual, 4)}</p>
+            <div className="mt-3 grid gap-2 sm:grid-cols-3"><MetricBox title="x · 支路开始前" value="旧主笔记" compact /><MetricBox title="a · Wₒ 写出的" value="新消息" compact /><MetricBox title="x₁ · 两者相加" value="更新后主笔记" compact /></div>
+            <p className="mt-3 text-[10px] leading-relaxed text-orange-950">残差不是把旧笔记原封不动锁住；它让旧笔记作为直接加数继续向前，新消息仍会改变最后结果。</p>
+          </div>
+          <button type="button" aria-expanded={showProjectionMath} onClick={() => setShowProjectionMath((value) => !value)} className="w-full rounded-xl border border-violet-300 bg-white px-3 py-2 text-xs font-semibold text-violet-950">{showProjectionMath ? "收起 Wₒ 的 24 项数字账" : "下潜：Wₒ 怎样算出新消息 a[d" + feature + "]"}</button>
+          {showProjectionMath ? <div className="rounded-2xl border border-violet-200 bg-white p-3">
+            <p className="text-xs font-semibold text-violet-950">`Wₒ` 写出 a[d{feature}] 的真实乘加</p>
+            <p className="mt-1 text-[10px] leading-relaxed text-ink-muted">页面只拆这一格；真实模型同时用 24 行参数写出 a[0]…a[23]。</p>
+            <div className="mt-3 space-y-1">{visibleTerms.map((term) => <div key={term.index} className="grid grid-cols-[2.1rem_1fr_1fr_1fr] gap-1 rounded-lg bg-paper px-2 py-1.5 font-mono text-[10px]"><span>c{term.index}</span><span>{fmt(term.input, 3)}</span><span>× {fmt(term.weight, 3)}</span><span>= {fmt(term.product, 3)}</span></div>)}</div>
+            {!showAllTerms && <p className="mt-2 text-[10px] text-ink-muted">其余 18 项乘积合计：<span className="font-mono font-semibold">{fmt(hiddenTermSum, 4)}</span></p>}
+            <button type="button" onClick={() => setShowAllTerms((value) => !value)} className="mt-3 rounded-lg border border-line bg-white px-2 py-1.5 text-[10px] font-semibold">{showAllTerms ? "只看前 6 项" : "展开全部 24 项"}</button>
+            <p className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 font-mono text-xs font-semibold text-emerald-950">Σ mixed[c] × Wₒ[d{feature},c] + b ({fmt(outputBias, 3)}) = a[d{feature}] {fmt(projected, 4)}</p>
+          </div> : null}
+        </div>
+      ) : null}
+
+      {view === "ffn" ? (
+        <div className="space-y-3">
+          <p className="rounded-xl bg-violet-50 px-3 py-3 text-xs leading-relaxed text-violet-950"><strong>为什么 Attention 后还需要 FFN？</strong> Attention 负责把别处的信息搬到“{result.tokens[position]!.token}”这里；FFN 负责把已经聚到同一位置的信息组合成新的内部特征。它不会再去读任何别的位置。</p>
+          <div className="grid gap-2 sm:grid-cols-4">
+            <MetricBox title="进入 FFN" value="x₁ [24]" />
+            <MetricBox title="LayerNorm 后" value="[24]" />
+            <MetricBox title="中间特征" value="[48]" />
+            <MetricBox title="FFN 消息 f" value="[24]" />
+          </div>
+          <div className="rounded-2xl border border-violet-200 bg-white p-3">
+            <p className="text-xs font-semibold text-violet-950">“{result.tokens[position]!.token}”位置的真实 `24 → 48 → 24` 工作台</p>
+            <VectorLine label="LN(x₁) · 进入第一层的前 6 格" values={ffnInput} />
+            <div className="mt-2 grid gap-2 sm:grid-cols-2"><VectorLine label="W₁ 后、GELU 前的 48 格中前 6 格" values={ffnPreGelu} /><VectorLine label={`第 ${ffnUnit} 格经过 GELU 后：${fmt(ffnUnitAfterGelu, 4)}`} values={result.expanded[position]!} /></div>
+            <VectorLine label="W₂ 压回后的 FFN 消息 f[24] 前 6 格" values={result.contracted[position]!} />
+            <p className="mt-2 text-[10px] leading-relaxed text-ink-muted">48 是暂时的内部工作区，不是 48 个 Token，也不是 48 个位置。换位置时 W₁/W₂ 不变，输入笔记变化，所以输出变化。</p>
+          </div>
+          <ControlGroup label="观察第二次残差的哪一格">{[0, 1, 2, 3, 4, 5].map((value) => <SmallButton key={value} active={feature === value} onClick={() => setFeature(value)}>d{value}</SmallButton>)}</ControlGroup>
+          <div className="rounded-2xl border border-orange-200 bg-orange-50 p-3">
+            <p className="text-xs font-semibold text-orange-950">第二次残差：位置内加工写回 x₁</p>
+            <p className="mt-2 font-mono text-xs text-orange-950">x₁[d{feature}] {fmt(afterResidual, 4)} + f[d{feature}] {fmt(ffnOutput, 4)} = x₂[d{feature}] {fmt(blockOutput, 4)}</p>
+            <p className="mt-2 text-[10px] leading-relaxed text-orange-950">这一行 `x₂[24]` 就是一块 Block 对外交出的更新笔记。更多 Block 可以接着处理它；本课程模型只有一块，下一步会把它送去词表输出层。</p>
+          </div>
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-3 text-xs leading-relaxed text-emerald-950"><strong>参数什么时候会变？</strong> 当前页面只是冻结 forward。训练时整批文本先完成 forward 和 Loss，随后 backward 才计算 Q/K/V、Wₒ、W₁/W₂ 等参数的梯度，optimizer 再统一更新；不会在同一次 forward 途中边读边改。</div>
+        </div>
+      ) : null}
     </PlaygroundPanel>
   );
+}
+
+function geluForDisplay(value: number) {
+  const coefficient = Math.sqrt(2 / Math.PI);
+  return 0.5 * value * (1 + Math.tanh(coefficient * (value + 0.044715 * value ** 3)));
 }
 
 export function LogitsTopKPlayground() {
   const [prefix, setPrefix] = useState("祝你生日快");
   const [temperature, setTemperature] = useState(1);
   const [topK, setTopK] = useState(8);
-  const [view, setView] = useState<"distribution" | "loop">("distribution");
+  const [view, setView] = useState<"scores" | "filter" | "choose">("scores");
+  const [selectedId, setSelectedId] = useState<number | null>(null);
   const result = runTinyCausalLm(prefix);
   const logits = result.logits.at(-1)!;
   const probabilities = softmax(logits.map((value) => value / temperature));
   const rows = probabilities.map((probability, id) => ({token: tinyModelPack.tokenizer.tokens[id]!, id, logit: logits[id]!, probability})).sort((a,b) => b.probability - a.probability);
   const kept = rows.slice(0, topK);
   const keptMass = kept.reduce((sum, row) => sum + row.probability, 0);
-  const next = rows[0]!;
-  const canAppend = !next.token.startsWith("<");
+  const displayRows = rows.map((row, index) => ({...row, kept: index < topK, samplingProbability: index < topK ? row.probability / keptMass : 0}));
+  const selectedToken = selectedId === null ? null : displayRows.find((row) => row.id === selectedId) ?? null;
+  const canAppend = selectedToken !== null && !selectedToken.token.startsWith("<");
 
   return (
-    <PlaygroundPanel purpose="把模型产生分布与解码程序选择 Token 分开：先检查真实 153 项 logits，再亲手把一次 greedy 结果接回前缀，触发下一次真实 forward。">
+    <PlaygroundPanel
+      purpose="把“屏幕蹦出一个 Token”拆成三件事：模型产生 153 个原始分数，softmax 与截断形成可用分布，解码程序才选出一个并接回输入。"
+      steps={[
+        "先只看 frozen 模型为 153 个候选产生的 logits，不急着叫概率。",
+        "再调温度和 Top-k，观察原始分数、模型概率与采样概率分别怎样变化。",
+        "最后亲手选择并接回 Token，触发下一次真实 forward。",
+      ]}
+    >
       <ModelBirthCertificate compact />
-      <div className="grid grid-cols-2 gap-2"><ViewButton active={view === "distribution"} onClick={() => setView("distribution")}>1 · 看完整候选</ViewButton><ViewButton active={view === "loop"} onClick={() => setView("loop")}>2 · 接回继续生成</ViewButton></div>
-      <label className="block text-xs text-ink-muted">前缀<input value={prefix} onChange={(event) => setPrefix(event.target.value)} className="mt-1 w-full rounded-lg border border-line px-3 py-2 text-sm text-ink" /></label>
-      {view === "distribution" ? (
-        <>
-          <div className="grid gap-3 sm:grid-cols-2"><label className="text-xs font-semibold">温度 T = {temperature.toFixed(1)}<input type="range" min={0.2} max={2} step={0.1} value={temperature} onChange={(event) => setTemperature(Number(event.target.value))} className="mt-2 w-full accent-violet-600" /></label><label className="text-xs font-semibold">Top-k = {topK}<input type="range" min={1} max={20} step={1} value={topK} onChange={(event) => setTopK(Number(event.target.value))} className="mt-2 w-full accent-violet-600" /></label></div>
-          <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead><tr className="text-ink-muted"><th className="py-1">候选</th><th>原始 logit</th><th>温度后概率</th><th>Top-k</th></tr></thead><tbody>{rows.slice(0, 10).map((row, index) => <tr key={row.id} className="border-t border-line"><td className="py-2 font-semibold">{row.token}</td><td className="font-mono">{fmt(row.logit, 3)}</td><td className="font-mono">{fmt(row.probability * 100, 3)}%</td><td>{index < topK ? "保留" : "截掉"}</td></tr>)}</tbody></table></div>
-          <p className="rounded-lg bg-paper px-3 py-2 text-xs text-ink-muted">Top-{topK} 当前保留原分布质量 {fmt(keptMass * 100, 2)}%；真正采样前会在保留集合内重新归一化。</p>
-        </>
-      ) : (
+      <div className="grid grid-cols-3 gap-2"><ViewButton active={view === "scores"} onClick={() => setView("scores")}>1 · 模型先打分</ViewButton><ViewButton active={view === "filter"} onClick={() => setView("filter")}>2 · 变成可选分布</ViewButton><ViewButton active={view === "choose"} onClick={() => setView("choose")}>3 · 选出并接回</ViewButton></div>
+      <label className="block text-xs text-ink-muted">真实输入前缀<input value={prefix} onChange={(event) => { setPrefix(event.target.value); setSelectedId(null); }} className="mt-1 w-full rounded-lg border border-line px-3 py-2 text-sm text-ink" /></label>
+
+      {view === "scores" ? <div className="space-y-4">
+        <div className="grid gap-2 sm:grid-cols-[1fr_auto_1fr_auto_1fr] sm:items-center"><MetricBox title="最后位置 hidden" value="24 格" compact /><span className="text-center">×</span><MetricBox title="LM Head" value="153 把评分尺" compact /><span className="text-center">→</span><MetricBox title="原始结果" value="153 个 logits" compact /></div>
+        <p className="rounded-xl bg-blue-50 px-3 py-3 text-xs leading-relaxed text-blue-950">模型没有先选中“乐”再计算。下面 153 项在同一次真实矩阵乘法中全部产生；页面只展示当前最高的 10 项。</p>
+        <div className="space-y-2">{displayRows.slice(0, 10).map((row) => <div key={row.id} className="grid grid-cols-[2.5rem_1fr_4.5rem] items-center gap-2 rounded-xl border border-line bg-white px-3 py-2 text-xs"><strong>{row.token}</strong><div className="h-2.5 rounded-full bg-line/50"><div className="h-full rounded-full bg-violet-500" style={{width:`${Math.max(4, ((row.logit - displayRows[9]!.logit) / Math.max(0.001, displayRows[0]!.logit - displayRows[9]!.logit)) * 100)}%`}} /></div><span className="text-right font-mono">{fmt(row.logit, 3)}</span></div>)}</div>
+        <p className="rounded-xl bg-orange-50 px-3 py-3 text-xs font-semibold text-orange-950">Logit 只是候选原始分数，可以为负，也不需要合计 100%。下一幕才把整排分数一起变成概率。</p>
+        <button type="button" onClick={() => setView("filter")} className="w-full rounded-xl bg-violet-700 px-3 py-2 text-xs font-semibold text-white">把 logits 变成可选择的分布 →</button>
+      </div> : null}
+
+      {view === "filter" ? <div className="space-y-4">
+        <div className="grid gap-3 sm:grid-cols-2"><label className="text-xs font-semibold">温度 T = {temperature.toFixed(1)}<input type="range" min={0.2} max={2} step={0.1} value={temperature} onChange={(event) => { setTemperature(Number(event.target.value)); setSelectedId(null); }} className="mt-2 w-full accent-violet-600" /><span className="mt-1 block text-[10px] font-normal text-ink-muted">改变 softmax 前的缩放；原始 logits 不变。</span></label><label className="text-xs font-semibold">Top-k = {topK}<input type="range" min={1} max={20} step={1} value={topK} onChange={(event) => { setTopK(Number(event.target.value)); setSelectedId(null); }} className="mt-2 w-full accent-violet-600" /><span className="mt-1 block text-[10px] font-normal text-ink-muted">只保留最高 k 项，再重新归一化。</span></label></div>
+        <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-left text-xs"><thead><tr className="text-ink-muted"><th className="py-1">候选</th><th>原始 logit</th><th>温度调整后概率</th><th>Top-k</th><th>最终采样概率</th></tr></thead><tbody>{displayRows.slice(0, 10).map((row) => <tr key={row.id} className={`border-t border-line ${row.kept ? "bg-emerald-50/60" : "opacity-50"}`}><td className="py-2 font-semibold">{row.token}</td><td className="font-mono">{fmt(row.logit, 3)}</td><td className="font-mono">{fmt(row.probability * 100, 3)}%</td><td>{row.kept ? "保留" : "截掉"}</td><td className="font-mono font-semibold">{row.kept ? `${fmt(row.samplingProbability * 100, 3)}%` : "0%"}</td></tr>)}</tbody></table></div>
+        <p className="rounded-lg bg-paper px-3 py-2 text-xs text-ink-muted">Top-{topK} 保留了原模型分布的 {fmt(keptMass * 100, 2)}%；最后一列已除以这部分质量，所以保留项重新合计为 100%。</p>
+        <button type="button" onClick={() => setView("choose")} className="w-full rounded-xl bg-violet-700 px-3 py-2 text-xs font-semibold text-white">让解码程序真正选一个 →</button>
+      </div> : null}
+
+      {view === "choose" ? (
         <div className="space-y-4">
           <div className="flex flex-wrap gap-1">{result.tokens.map((token, index) => <span key={index} className="rounded-lg border border-line bg-white px-2 py-1 font-mono text-xs">{token.token}</span>)}<span className="rounded-lg border-2 border-orange-400 bg-orange-50 px-2 py-1 font-mono text-xs font-semibold text-orange-950">下一项？</span></div>
-          <div className="rounded-2xl border border-violet-200 bg-violet-50 p-4 text-center"><p className="text-[10px] text-violet-800">greedy 读取当前最大概率</p><p className="mt-1 text-3xl font-semibold text-violet-950">{next.token}</p><p className="mt-1 font-mono text-xs text-violet-800">logit {fmt(next.logit, 3)} · {fmt(next.probability * 100, 2)}%</p></div>
-          <button type="button" disabled={!canAppend} onClick={() => setPrefix((value) => value + next.token)} className="w-full rounded-xl bg-violet-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">把“{next.token}”接回输入，再 forward 一次 →</button>
-          <button type="button" onClick={() => setPrefix("祝你生日快")} className="w-full rounded-xl border border-line bg-white px-3 py-2 text-xs font-semibold">回到“祝你生日快”</button>
-          <p className="text-xs leading-relaxed text-ink-muted">上面的按钮没有播放预写动画：它真的修改前缀，再让冻结模型重新计算新的 Token IDs、hidden、153 项 logits 与概率。</p>
+          <div className="grid grid-cols-2 gap-2"><button type="button" onClick={() => setSelectedId(displayRows[0]!.id)} className="rounded-xl bg-violet-700 px-3 py-2 text-xs font-semibold text-white">Greedy · 选最高项</button><button type="button" onClick={() => setSelectedId(sampleCandidate(kept, keptMass))} className="rounded-xl border border-violet-300 bg-white px-3 py-2 text-xs font-semibold text-violet-950">Sampling · 按 Top-{topK} 抽一次</button></div>
+          {selectedToken ? <div className="rounded-2xl border border-violet-200 bg-violet-50 p-4 text-center"><p className="text-[10px] text-violet-800">解码程序这一次选中了</p><p className="mt-1 text-3xl font-semibold text-violet-950">{selectedToken.token}</p><p className="mt-1 font-mono text-xs text-violet-800">原 logit {fmt(selectedToken.logit, 3)} · 模型概率 {fmt(selectedToken.probability * 100, 2)}% · Top-k 内 {fmt(selectedToken.samplingProbability * 100, 2)}%</p></div> : <p className="rounded-xl border-2 border-dashed border-orange-300 bg-orange-50 px-3 py-5 text-center text-xs font-semibold text-orange-950">模型已经给出分布，但还没有实际 Token。请先选择一种解码方法。</p>}
+          <button type="button" disabled={!canAppend} onClick={() => { if (selectedToken) { setPrefix((value) => value + selectedToken.token); setSelectedId(null); } }} className="w-full rounded-xl bg-violet-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">{selectedToken ? `把“${selectedToken.token}”接回输入，再 forward 一次 →` : "先选出一个 Token"}</button>
+          <button type="button" onClick={() => { setPrefix("祝你生日快"); setSelectedId(null); }} className="w-full rounded-xl border border-line bg-white px-3 py-2 text-xs font-semibold">回到“祝你生日快”</button>
+          <p className="text-xs leading-relaxed text-ink-muted">选择发生在 frozen forward 之后，不会训练模型。接回按钮会真实修改前缀，并重新计算 Token IDs、hidden、153 项 logits 与概率。</p>
         </div>
-      )}
+      ) : null}
     </PlaygroundPanel>
   );
+}
+
+function sampleCandidate(rows: Array<{ id: number; probability: number }>, mass: number) {
+  let threshold = Math.random();
+  for (const row of rows) {
+    threshold -= row.probability / mass;
+    if (threshold <= 0) return row.id;
+  }
+  return rows.at(-1)!.id;
 }
 
 const TRACE_LABELS = [
@@ -703,10 +873,32 @@ const TRACE_LABELS = [
   "选出下一 Token",
 ] as const;
 
+const BATCH_EXAMPLES = ["祝你生日快", "机器正在学", "语言模型输出一排"];
+
+const TRAIN_TIMELINE = [
+  { title: "装入 batch", shape: "输入 [24,T] · 目标 [24,T]", parameters: "不变", note: "随机抽 24 个片段；短片段补 PAD，PAD 目标不计入 Loss。" },
+  { title: "forward", shape: "logits [24,T,153]", parameters: "不变", note: "同一套 Q/K/V、FFN 与 LM Head 同时处理所有有效位置。" },
+  { title: "汇总 Loss", shape: "1 个 scalar", parameters: "不变", note: "各有效位置的下一 Token 误差平均成一个数。" },
+  { title: "backward", shape: "每个参数得到同 Shape 梯度", parameters: "仍未写入", note: "误差信号沿 LM Head、FFN、Attention 倒流到 Q/K/V 等参数。" },
+  { title: "AdamW step", shape: "参数 Shape 不变、数值改变", parameters: "更新一次", note: "下一 batch 会使用刚写入的新参数；课程模型共执行 2,200 次。" },
+] as const;
+
+const INFERENCE_TIMELINE = [
+  { title: "装入当前前缀", shape: "IDs [1,T]", parameters: "冻结", note: "没有下一 Token 标签，也没有目标 Loss。" },
+  { title: "forward", shape: "logits [1,T,153]", parameters: "冻结", note: "计算链与训练相同，但不会随后 backward。" },
+  { title: "取最后位置", shape: "[153]", parameters: "冻结", note: "较早位置的分布不用于本轮续写。" },
+  { title: "解码选一个", shape: "153 个候选 → 1 个 Token", parameters: "冻结", note: "greedy 或 sampling 只消费分布，不修改模型。" },
+  { title: "接回输入", shape: "T → T+1", parameters: "冻结", note: "新 Token 成为下一轮已有前缀的一部分。" },
+] as const;
+
 export function ShapeTracePlayground() {
   const result = runTinyCausalLm("祝你生日快");
+  const [view, setView] = useState<"box" | "trace" | "timeline">("box");
   const [selected, setSelected] = useState(0);
   const [position, setPosition] = useState(result.tokens.length - 1);
+  const [batchCount, setBatchCount] = useState(3);
+  const [timeline, setTimeline] = useState<"train" | "infer">("train");
+  const [timelineStep, setTimelineStep] = useState(0);
   const T = result.tokens.length;
   const d = tinyModelPack.config.d_model;
   const H = tinyModelPack.config.n_heads;
@@ -716,11 +908,37 @@ export function ShapeTracePlayground() {
   const q = result.q[position]!.slice(0, dh);
   const scoreRow = result.k.map((key, index) => index <= position ? dot(q, key.slice(0, dh)) / Math.sqrt(dh) : Number.NEGATIVE_INFINITY);
   const shapeLabels = [`[1,${T}]`, `[1,${T},${d}]`, `[1,${H},${T},${dh}]`, `[1,${H},${T},${T}]`, `[1,${H},${T},${T}]`, `[1,${T},${d}]`, `[1,${T},${d}]`, `[1,${T},${V}]`, `[${V}] → 1`];
+  const batchRows = BATCH_EXAMPLES.slice(0, batchCount).map((text) => encodeForTinyModel(text));
+  const batchWidth = Math.max(...batchRows.map((row) => row.length));
+  const activeTimeline = timeline === "train" ? TRAIN_TIMELINE : INFERENCE_TIMELINE;
+  const activeTimelineItem = activeTimeline[Math.min(timelineStep, activeTimeline.length - 1)]!;
 
   return (
-    <PlaygroundPanel purpose="用同一次真实 forward 完成 P4 总复盘：逐站指认 Shape、行列含义与当前真实数字，最后从最后位置的 [153] 分布选回一个 Token。">
+    <PlaygroundPanel
+      purpose="先把 Shape 当作带轴名的盒子尺寸，再沿同一次真实 forward 走九站，最后把训练一次更新与推理一次生成并排闭合。"
+      steps={[
+        "先增减 batch 中的文本，亲手数出 B 与 T；不要先背公式。",
+        "再沿九站真实 forward 指认每条轴在数什么。",
+        "最后点击训练/推理时间线，找到 Q/K/V 真正改变的时刻。",
+      ]}
+    >
       <ModelBirthCertificate compact />
-      <ControlGroup label="跟踪哪个位置">{result.tokens.map((token, index) => <SmallButton key={index} active={position === index} onClick={() => setPosition(index)}>{token.token}</SmallButton>)}</ControlGroup>
+      <div className="grid grid-cols-3 gap-2"><ViewButton active={view === "box"} onClick={() => setView("box")}>1 · Shape 是盒子</ViewButton><ViewButton active={view === "trace"} onClick={() => setView("trace")}>2 · 九站真实链</ViewButton><ViewButton active={view === "timeline"} onClick={() => setView("timeline")}>3 · 训练 / 推理</ViewButton></div>
+
+      {view === "box" ? <div className="space-y-4">
+        <div className="rounded-xl bg-blue-50 px-3 py-3 text-xs leading-relaxed text-blue-950">先只看 Token ID 盒子。B 是纵向有几条序列，T 是横向每条保留几个位置；短序列用 PAD 补成同宽矩形。</div>
+        <ControlGroup label="batch 中放几条示例序列">{[1, 2, 3].map((count) => <SmallButton key={count} active={batchCount === count} onClick={() => setBatchCount(count)}>{count} 条</SmallButton>)}</ControlGroup>
+        <div className="overflow-x-auto rounded-2xl border border-line bg-white p-4">
+          <div className="min-w-[580px] space-y-2">{batchRows.map((row, rowIndex) => <div key={rowIndex} className="grid gap-1" style={{gridTemplateColumns:`4rem repeat(${batchWidth}, minmax(2.2rem, 1fr))`}}><span className="rounded-lg bg-violet-100 px-2 py-2 text-center text-[10px] font-semibold text-violet-950">B={rowIndex}</span>{Array.from({length: batchWidth}, (_, positionIndex) => { const token = row[positionIndex]; return <span key={positionIndex} className={`rounded-lg px-2 py-2 text-center font-mono text-[10px] ${token ? "bg-emerald-50 text-emerald-950" : "bg-slate-100 text-slate-400"}`}>{token?.token ?? "<PAD>"}</span>; })}</div>)}</div>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-3"><MetricBox title="B · 同时几条序列" value={String(batchCount)} /><MetricBox title="T · 每条盒子多宽" value={String(batchWidth)} /><MetricBox title="Token ID 盒子" value={`[${batchCount},${batchWidth}]`} /></div>
+        <div className="grid gap-2 sm:grid-cols-[1fr_auto_1fr_auto_1fr] sm:items-center"><MetricBox title="每格 1 个 ID" value={`[${batchCount},${batchWidth}]`} compact /><span className="text-center">Embedding →</span><MetricBox title="每格变 24 个数" value={`[${batchCount},${batchWidth},24]`} compact /><span className="text-center">LM Head →</span><MetricBox title="每格有 153 个候选分" value={`[${batchCount},${batchWidth},153]`} compact /></div>
+        <p className="rounded-xl bg-orange-50 px-3 py-3 text-xs font-semibold text-orange-950">同一个格子先装 Token ID，后来装 24 个内部特征，最后装 153 个候选分数。T 没变；最后一条轴的身份变了。</p>
+        <button type="button" onClick={() => setView("trace")} className="w-full rounded-xl bg-violet-700 px-3 py-2 text-xs font-semibold text-white">把一条真实序列送进九站 →</button>
+      </div> : null}
+
+      {view === "trace" ? <div className="space-y-4">
+      <ControlGroup label="跟踪哪个真实位置">{result.tokens.map((token, index) => <SmallButton key={index} active={position === index} onClick={() => setPosition(index)}>{token.token}</SmallButton>)}</ControlGroup>
       <div className="grid gap-4 lg:grid-cols-[0.85fr_1.15fr]">
         <div className="space-y-1">{TRACE_LABELS.map((label, index) => <button key={label} type="button" onClick={() => setSelected(index)} className={`grid w-full grid-cols-[1fr_auto] gap-3 rounded-xl border px-3 py-2.5 text-left ${selected === index ? "border-violet-700 bg-violet-700 text-white" : "border-line bg-white"}`}><span><strong className="block text-xs">{index + 1}. {label}</strong><span className={`mt-1 block text-[10px] ${selected === index ? "text-violet-100" : "text-ink-muted"}`}>{traceSubtitle(index)}</span></span><span className="font-mono text-[10px] font-semibold">{shapeLabels[index]}</span></button>)}</div>
         <div className="self-start rounded-2xl border border-violet-200 bg-white p-4">
@@ -730,6 +948,19 @@ export function ShapeTracePlayground() {
           <button type="button" disabled={selected === TRACE_LABELS.length - 1} onClick={() => setSelected((value) => Math.min(value + 1, TRACE_LABELS.length - 1))} className="mt-4 w-full rounded-xl bg-violet-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">{selected === TRACE_LABELS.length - 1 ? "整条链已经闭合" : "下一站 →"}</button>
         </div>
       </div>
+      </div> : null}
+
+      {view === "timeline" ? <div className="space-y-4">
+        <div className="grid grid-cols-2 gap-2"><ViewButton active={timeline === "train"} onClick={() => { setTimeline("train"); setTimelineStep(0); }}>训练 · 一次更新</ViewButton><ViewButton active={timeline === "infer"} onClick={() => { setTimeline("infer"); setTimelineStep(0); }}>推理 · 一次生成</ViewButton></div>
+        <div className="grid gap-2 sm:grid-cols-5">{activeTimeline.map((item, index) => <button key={item.title} type="button" onClick={() => setTimelineStep(index)} className={`rounded-xl border p-3 text-left ${timelineStep === index ? "border-violet-700 bg-violet-700 text-white" : "border-line bg-white"}`}><span className="text-[10px]">第 {index + 1} 步</span><strong className="mt-1 block text-xs">{item.title}</strong></button>)}</div>
+        <div className={`rounded-2xl border p-5 ${timeline === "train" ? "border-emerald-200 bg-emerald-50" : "border-violet-200 bg-violet-50"}`}>
+          <p className="text-[10px] font-semibold">{timeline === "train" ? "训练时间线" : "推理时间线"} · 第 {timelineStep + 1} 步</p>
+          <h3 className="mt-1 text-base font-semibold">{activeTimelineItem.title}</h3>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2"><MetricBox title="这一站的数据 Shape" value={activeTimelineItem.shape} compact /><MetricBox title="模型参数状态" value={activeTimelineItem.parameters} compact /></div>
+          <p className="mt-3 text-xs leading-relaxed">{activeTimelineItem.note}</p>
+        </div>
+        <p className="rounded-xl bg-orange-50 px-3 py-3 text-xs font-semibold leading-relaxed text-orange-950">训练与推理都做 forward。只有训练拥有标签、Loss、backward 和 optimizer；只有推理需要选 Token 并接回输入。</p>
+      </div> : null}
     </PlaygroundPanel>
   );
 }

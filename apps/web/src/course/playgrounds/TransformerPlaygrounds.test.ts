@@ -14,11 +14,11 @@ const render = (component: ComponentType) =>
   renderToStaticMarkup(createElement(component));
 
 describe("formal Transformer playground migration", () => {
-  it("starts C20 from the three architecture families", () => {
+  it("starts C20 from the real machine before architecture taxonomy", () => {
     const html = render(TransformerBlockPlayground);
-    expect(html).toContain("Encoder-only");
-    expect(html).toContain("Decoder-only");
-    expect(html).toContain("Encoder–Decoder");
+    expect(html).toContain("先走真实整机");
+    expect(html).toContain("Token + Position Embedding");
+    expect(html).toContain("向前走一站");
     expect(html).toContain("12,993");
   });
 
@@ -41,27 +41,36 @@ describe("formal Transformer playground migration", () => {
     expect(html).toContain("输入 X");
     expect(html).toContain("目标 Y");
     expect(html).toContain("读到 <strong>快</strong>，预测 <strong>乐</strong>");
+    expect(html).toContain("24 个片段");
+    expect(html).toContain("AdamW · 写入新 Q/K/V");
   });
 
-  it("shows both real heads before the complete block", () => {
+  it("starts a full block from two understandable updates before the math", () => {
     const html = render(MultiHeadStackPlayground);
-    expect(html).toContain("Head 1");
-    expect(html).toContain("Head 2");
-    expect(html).toContain("放回完整 Block");
+    expect(html).toContain("一块 Block 只做两次更新");
+    expect(html).toContain("去前文收消息");
+    expect(html).toContain("在当前位置内部加工");
+    expect(html).toContain("Wₒ");
+    expect(html).toContain("旧笔记 x [24]");
+    expect(html).toContain("FFN 24→48→24");
   });
 
-  it("keeps distribution inspection separate from generation looping", () => {
+  it("separates model scoring, filtering, and choosing a token", () => {
     const html = render(LogitsTopKPlayground);
-    expect(html).toContain("看完整候选");
-    expect(html).toContain("接回继续生成");
+    expect(html).toContain("模型先打分");
+    expect(html).toContain("变成可选分布");
+    expect(html).toContain("选出并接回");
+    expect(html).toContain("153 把评分尺");
     expect(html).toContain("Top-k");
   });
 
-  it("closes P4 with all nine real forward stages", () => {
+  it("starts the P4 recap by making B and T visible", () => {
     const html = render(ShapeTracePlayground);
-    expect(html).toContain("Token IDs");
-    expect(html).toContain("点积 + 因果 Mask");
-    expect(html).toContain("选出下一 Token");
-    expect(html).toContain("第 1 / 9 站");
+    expect(html).toContain("Shape 是盒子");
+    expect(html).toContain("九站真实链");
+    expect(html).toContain("训练 / 推理");
+    expect(html).toContain("B · 同时几条序列");
+    expect(html).toContain("[3,9,24]");
+    expect(html).toContain("&lt;PAD&gt;");
   });
 });

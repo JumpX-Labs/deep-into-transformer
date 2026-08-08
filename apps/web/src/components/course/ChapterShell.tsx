@@ -1,10 +1,16 @@
 import { Link } from "react-router-dom";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { MarkdownBody } from "@/components/course/MarkdownBody";
 import { CoursePosition } from "@/components/course/CoursePosition";
 import { ConceptTrail } from "@/components/course/ConceptTrail";
 import { ReadingLegend } from "@/components/course/ReadingLegend";
+import { ReadingLevelControl } from "@/components/course/ReadingLevelControl";
+import { TransformerJourneyMap } from "@/components/course/TransformerJourneyMap";
 import type { ChapterId } from "@/course/catalog";
+import {
+  readRememberedReadingLevel,
+  rememberReadingLevel,
+} from "@/course/readingLevel";
 import type { CourseRoute } from "@/course/routes";
 
 type Props = {
@@ -33,6 +39,16 @@ export function ChapterShell({
   prev,
   next,
 }: Props) {
+  const [readingLevel, setReadingLevel] = useState(readRememberedReadingLevel);
+  const inTransformerCore = ["C20", "C21", "C22", "C23", "C24", "C25"].includes(
+    chapterId,
+  );
+
+  const changeReadingLevel = (level: Parameters<typeof rememberReadingLevel>[0]) => {
+    setReadingLevel(level);
+    rememberReadingLevel(level);
+  };
+
   return (
     <div className="flex min-h-[calc(100vh-5rem)] flex-col">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
@@ -76,6 +92,14 @@ export function ChapterShell({
       </div>
 
       <CoursePosition chapterId={chapterId} route={route} />
+      {inTransformerCore ? (
+        <div className="mb-4 grid gap-3 md:grid-cols-[1.15fr_0.85fr] [&>*]:mb-0">
+          <TransformerJourneyMap chapterId={chapterId} />
+          <ReadingLevelControl value={readingLevel} onChange={changeReadingLevel} />
+        </div>
+      ) : (
+        <ReadingLevelControl value={readingLevel} onChange={changeReadingLevel} />
+      )}
 
       {incomplete && (
         <p className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-950">
@@ -88,7 +112,7 @@ export function ChapterShell({
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
             <ReadingLegend />
             <ConceptTrail chapterId={chapterId} />
-            <MarkdownBody source={markdown} />
+            <MarkdownBody source={markdown} readingLevel={readingLevel} />
           </div>
         </section>
 

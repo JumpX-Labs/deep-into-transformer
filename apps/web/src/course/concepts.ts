@@ -35,6 +35,7 @@ export type ConceptId =
   | "dot-product"
   | "cosine-similarity"
   | "embedding"
+  | "position-embedding"
   | "hidden-state"
   | "rnn"
   | "bptt"
@@ -332,6 +333,13 @@ export const CONCEPTS: ConceptDef[] = [
     plain: "把 Token ID 查成模型内部可以计算的向量。",
     formalChapter: "C15",
     appearsIn: ["C02", "C15", "C16"],
+  },
+  {
+    id: "position-embedding",
+    term: "Position Embedding（位置嵌入）",
+    plain: "为序列中的位置编号查出一行可训练向量，让并行处理的 Token 带上顺序身份。",
+    formalChapter: "C20",
+    appearsIn: ["C15", "C20", "C25"],
   },
   {
     id: "hidden-state",

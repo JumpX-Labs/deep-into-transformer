@@ -2,16 +2,23 @@ import katex from "katex";
 import "katex/dist/katex.min.css";
 import { useMemo } from "react";
 import { conceptHref, type ConceptId } from "@/course/concepts";
+import type { ReadingLevel } from "@/course/readingLevel";
 
 /**
  * 章节 Markdown：标题/列表/表格/链接 + KaTeX 公式
  * 支持 \(...\)、\[...\]、以及行内 $...$（不跨行）
  */
-export function MarkdownBody({ source }: { source: string }) {
+export function MarkdownBody({
+  source,
+  readingLevel = "complete",
+}: {
+  source: string;
+  readingLevel?: ReadingLevel;
+}) {
   const html = useMemo(() => {
     const body = stripFrontmatter(source);
-    return mdToHtml(body);
-  }, [source]);
+    return mdToHtml(body, readingLevel);
+  }, [readingLevel, source]);
 
   return (
     <div
@@ -127,8 +134,32 @@ function inlineFormat(s: string, slots: string[]): string {
   return t;
 }
 
-export function mdToHtml(md: string): string {
-  const { text, slots } = protectMath(md);
+function removeGuidedEntries(md: string): string {
+  const lines = md.replace(/\r\n/g, "\n").split("\n");
+  const kept: string[] = [];
+  let skipping = false;
+
+  for (const line of lines) {
+    if (/^:::entry\s+/.test(line)) {
+      skipping = true;
+      continue;
+    }
+    if (skipping && line.trim() === ":::") {
+      skipping = false;
+      continue;
+    }
+    if (!skipping) kept.push(line);
+  }
+  return kept.join("\n");
+}
+
+export function mdToHtml(
+  md: string,
+  readingLevel: ReadingLevel = "complete",
+): string {
+  const leveledMarkdown =
+    readingLevel === "guided" ? md : removeGuidedEntries(md);
+  const { text, slots } = protectMath(leveledMarkdown);
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   const out: string[] = [];
   let i = 0;
@@ -136,6 +167,7 @@ export function mdToHtml(md: string): string {
   let inOl = false;
   let inCode = false;
   let inDetails = false;
+  let inEntry = false;
   let codeBuf: string[] = [];
 
   const closeLists = () => {
@@ -184,9 +216,20 @@ export function mdToHtml(md: string): string {
     if (detailsStart) {
       closeLists();
       out.push(
-        `<details class="my-4 rounded-xl border border-violet-200 bg-violet-50/50"><summary class="cursor-pointer px-3 py-3 font-semibold text-violet-950">${fmt(detailsStart[1]!)}</summary><div class="border-t border-violet-200 px-3 pb-3">`,
+        `<details${readingLevel === "research" ? " open" : ""} class="my-4 rounded-xl border border-violet-200 bg-violet-50/50"><summary class="cursor-pointer px-3 py-3 font-semibold text-violet-950">${fmt(detailsStart[1]!)}</summary><div class="border-t border-violet-200 px-3 pb-3">`,
       );
       inDetails = true;
+      i++;
+      continue;
+    }
+
+    const entryStart = /^:::entry\s+(.+)$/.exec(line);
+    if (entryStart) {
+      closeLists();
+      out.push(
+        `<aside class="my-4 rounded-2xl border border-sky-200 bg-sky-50 px-3 py-3"><p class="m-0 text-[10px] font-semibold uppercase tracking-[0.14em] text-sky-700">第一次读 · 先搭这座桥</p><h3 class="mt-1 text-sm font-semibold text-sky-950">${fmt(entryStart[1]!)}</h3><div class="mt-2 border-t border-sky-200 pt-1">`,
+      );
+      inEntry = true;
       i++;
       continue;
     }
@@ -195,6 +238,15 @@ export function mdToHtml(md: string): string {
       closeLists();
       out.push("</div></details>");
       inDetails = false;
+      i++;
+      continue;
+    }
+
+
+    if (line.trim() === ":::" && inEntry) {
+      closeLists();
+      out.push("</div></aside>");
+      inEntry = false;
       i++;
       continue;
     }
@@ -332,6 +384,7 @@ export function mdToHtml(md: string): string {
   }
   closeLists();
   if (inDetails) out.push("</div></details>");
+  if (inEntry) out.push("</div></aside>");
   if (inCode) {
     out.push(
       `<pre class="my-3 overflow-x-auto rounded-lg bg-ink px-3 py-2 font-mono text-[11px] text-paper"><code>${escapeHtml(codeBuf.join("\n"))}</code></pre>`,

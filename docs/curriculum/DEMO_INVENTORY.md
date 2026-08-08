@@ -1,6 +1,6 @@
 # Demo / Playground 库存
 
-> 状态：C01–C22 已完成并经逐章审核；C23–C37 保留实验草稿，但暂时标记为“未完成”（2026-08-01）。
+> 状态：C01–C25 已完成逐章深度审核；C26–C37 保留实验草稿并标记为“未完成”（2026-08-08）。
 > 前端真相：`apps/web/src/course/catalog.ts` 与 `playgrounds/registry.tsx`
 
 ## P0–P1 · 从文字到透明概率表
@@ -36,12 +36,12 @@
 | C17 | `enc-dec-contrast` | 真实 7,389 参数字符→词 vanilla RNN Seq2seq：9 组中英平行句对、中文/英文双词表；显式展示 Decoder 只在 29 个英文目标 Token 中选、训练只改变其中候选的概率；teacher forcing 逐格标出“英文原文输入”与真实 top-1，不偷喂英文的 greedy 推理；长度账本联动展示源端/目标端步数增加而 context 固定为 `[32]`；可点每个真实 Encoder hidden，确认旧式模型只用最终 context 初始化 Decoder；明确训练集极小、只能演示机制 |
 | C18 | `attn-heatmap` | 真实 10,493 参数字符→词 RNN Attention Seq2seq：复用 C17 的 9 组句对；三幕先并排显示“只交最后 h”与“全部 h 动态配比”，再展示完整英文目标步×中文源位置真实热力图，最后展开 `context[d0]` 的全部乘积并复算总和；不把最大权重冒充完整因果解释 |
 | C19 | `why-transformer` | 先用对照卡明确 Cross/Self 回答 Q/K/V 来自哪里、串行/并行回答是否等待上一步；同一段已知训练文本逐轮推进，RNN 每轮仅解锁一个依赖位置，一层 Self-Attention 首轮可处理全部位置；长度滑条联动 `T` 个串行轮次、1 个位置等待轮次与 `T²` 位置对；明确是架构计数而非硬件测速，并区分训练并行与自回归推理 |
-| C20 | `transformer-block` | 三幕整机课：切换 Encoder-only / Decoder-only / Encoder–Decoder；让“祝你生日快”的同一次真实 forward 穿过 Embedding、Pre-LN Block 与 LM Head；用 1/2/6 层结构图解释同 Shape 堆叠而不伪造多层张量 |
+| C20 | `transformer-block` | 三幕整机课：默认让“祝你生日快”的同一次真实 forward 穿过 Embedding、Pre-LN Block 与 LM Head；第二遍再切换 Encoder-only / Decoder-only / Encoder–Decoder；用 1/2/6 层结构图解释同 Shape 堆叠而不伪造多层张量 |
 | C21 | `self-attn-math` | 三幕真实显微镜：先用同一 LayerNorm 输入与三套训练参数逐项验算 Q/K/V 投影来源；再展开一个头完整 `[T,T]` 权重图；最后选择 Query 行，同时复算 Q·K、softmax、每项 `weight × V[0]` 与 mixed 结果 |
-| C22 | `causal-mask` | 三幕真实实验：把语料“祝你生日快乐！”错位成 7 道输入/目标题；用 Head 1 真实 Q/K 分数逐列展示 `S + M → softmax`，可关闭 Mask 查看泄漏，并计算“未来分数若写成普通 0”仍得到的概率；推理视角每次拖动前缀都重新 forward，只展示真实存在的 Token 与矩阵 |
-| C23 | `multi-head-stack` | 未完成草稿：并排比较两个真实注意力头，再把结果放回 Wₒ、两次残差、LayerNorm 与 24→48→24 FFN 的完整 Pre-LN Block |
-| C24 | `logits-topk` | 未完成草稿：真实 153 项 logits、温度、top-k 与可采样集合；greedy 结果可接回前缀并触发下一次真实 forward |
-| C25 | `shape-trace` | 未完成草稿：迁入旧生成页的逐站编排，改为真实模型的 9 站闭环 |
+| C22 | `causal-mask` | 三幕真实实验：把语料“祝你生日快乐！”错位成 7 道输入/目标题，并把一个片段放回真实 batch=24、Loss→backward→AdamW 更新时间线；用 Head 1 真实 Q/K 分数逐列展示 `S + M → softmax`，可关闭 Mask 查看泄漏；推理视角每次拖动前缀都重新 forward |
+| C23 | `multi-head-stack` | 四幕 Block 装配：默认先看“跨位置收消息 / 位置内加工”两次主干更新；再并排两个真实 Head；先认 `x+a=x₁` 再按需展开 Wₒ 24 项；最后真实展示 FFN 24→48→24、第二次残差与参数更新时间 |
+| C24 | `logits-topk` | 三幕真实解码：hidden × 153 把评分尺产生原始 logits；温度调整后的解码概率、Top-k 保留与重归一化采样概率分列；greedy 或真实 sampling 选出 Token，接回前缀后重新 forward |
+| C25 | `shape-trace` | 三幕 P4 闭环：1–3 条真实示例组成可变 batch 盒子并显示 PAD/B/T；同一次真实 forward 九站；训练 step 与推理生成双时间线精确标出 Shape、标签、Loss、backward、AdamW 与参数状态 |
 
 ## P5–P6 · 训练与工程（以下均为未完成草稿）
 
